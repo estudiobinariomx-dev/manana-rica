@@ -3,12 +3,21 @@
 import {
   type CSSProperties,
   type FormEvent,
+  type MouseEvent,
   useEffect,
   useMemo,
   useState,
 } from "react";
 import { version } from "../package.json"; // Vite solo incluye este valor, no todo el archivo
 import { SOCIAL_LINKS } from "./site";
+import {
+  ORDER_CUTOFF,
+  type PlaceType,
+  PoliciesSection,
+  checkoutPolicySummary,
+  deliveryReminders,
+  placeOptions,
+} from "./policies";
 import { seasonContent } from "./theme/seasons";
 import { ModeToggle, SeasonFloaters, SeasonGarland, useSeason } from "./theme/theme-client";
 
@@ -314,14 +323,13 @@ const CATALOG_URL = "/catalogo-manana-rica.pdf";
 const CATALOG_FILENAME = "Catálogo Mañana Rica.pdf";
 
 // Textos que se repiten en varias partes de la página.
-// ⚠️ Revisa que coincidan con tus reglas reales (la regla 01 dice 48 h).
-const ADVANCE_NOTICE = "24 h";
 const BUSINESS_HOURS = "Lunes a domingo · 8:00–19:00";
 
 const navLinks = [
   { href: "#paquetes", label: "PAQUETES" },
   { href: "#ocasiones", label: "OCASIONES" },
   { href: "#como-funciona", label: "CÓMO FUNCIONA" },
+  { href: "#politicas", label: "POLÍTICAS" },
   { href: "#faq", label: "PREGUNTAS" },
 ] as const;
 
@@ -348,56 +356,7 @@ const processSteps = [
 
 const PROCESS_STEP_INTERVAL = 4500;
 
-const orderRules = [
-  {
-    number: "01",
-    title: "Anticipación",
-    description:
-      "Realiza tu solicitud con al menos 48 horas de anticipación. Los pedidos urgentes están sujetos a disponibilidad.",
-  },
-  {
-    number: "02",
-    title: "Anticipo del 50%",
-    description:
-      "El pedido queda confirmado al recibir el 50% del total y validar el comprobante de pago.",
-  },
-  {
-    number: "03",
-    title: "Confirmación",
-    description:
-      "Enviar la solicitud no aparta la fecha. Primero revisaremos disponibilidad y te responderemos por WhatsApp.",
-  },
-  {
-    number: "04",
-    title: "Entrega",
-    description:
-      "El envío se cobra por separado según la zona. Los horarios se manejan mediante ventanas aproximadas de entrega.",
-  },
-  {
-    number: "05",
-    title: "Disponibilidad",
-    description:
-      "La fruta, las flores y algunos detalles pueden variar según la temporada. Te avisaremos cualquier cambio importante.",
-  },
-  {
-    number: "06",
-    title: "Alergias",
-    description:
-      "Informa cualquier alergia antes de confirmar. Trabajamos en un espacio donde puede haber leche, huevo, gluten y nueces.",
-  },
-  {
-    number: "07",
-    title: "Cambios",
-    description:
-      "Solicita cambios o cancelaciones con al menos 24 horas de anticipación. Revisaremos los materiales ya preparados.",
-  },
-  {
-    number: "08",
-    title: "Fotografías",
-    description:
-      "Las fotografías se usan únicamente para personalizar el pedido y no se publican sin autorización.",
-  },
-] as const;
+// Las políticas de compra y entrega viven en app/policies.tsx
 
 const occasions = [
   { name: "Cumpleaños", phrase: "Haz que su día comience todavía más especial.", image: "/img/ocasion-cumpleanos-900.webp", accent: "#d96a28" },
@@ -432,7 +391,7 @@ const deliveryZoneLabels: Record<Exclude<DeliveryZone, "">, string> = {
 const faqs = [
   [
     "¿Con cuánto tiempo debo pedir?",
-    `Recomendamos al menos ${ADVANCE_NOTICE} de anticipación. Para pedidos del mismo día, consulta disponibilidad por WhatsApp.`,
+    `Recibimos pedidos hasta las ${ORDER_CUTOFF}, sujetos a disponibilidad de agenda. Te recomendamos pedir con anticipación para asegurar la fecha y el horario que quieres.`,
   ],
   [
     "¿Entregan en todo Morelia?",
@@ -467,6 +426,14 @@ const longDateFormatter = new Intl.DateTimeFormat("es-MX", {
   year: "numeric",
   timeZone: "UTC",
 });
+
+// Hora actual en Morelia (00–23), para avisar cuando ya pasó la hora límite
+const hourInMorelia = () =>
+  new Intl.DateTimeFormat("en-GB", {
+    timeZone: "America/Mexico_City",
+    hour: "2-digit",
+    hourCycle: "h23",
+  }).format(new Date());
 
 const todayInMorelia = () =>
   new Intl.DateTimeFormat("en-CA", {
@@ -616,6 +583,8 @@ export default function Home() {
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [step, setStep] = useState(1);
   const [confirmed, setConfirmed] = useState(false);
+  // El cliente debe aceptar las políticas antes de preparar la solicitud
+  const [acceptedPolicies, setAcceptedPolicies] = useState(false);
   const [selectedExtras, setSelectedExtras] = useState<string[]>([]);
   const [selectedTheme, setSelectedTheme] = useState("");
   const [occasion, setOccasion] = useState("Cumpleaños");
@@ -632,6 +601,7 @@ export default function Home() {
   const [deliveryZone, setDeliveryZone] = useState<DeliveryZone>("");
   const [deliveryPreference, setDeliveryPreference] = useState("surprise");
   const [address, setAddress] = useState("");
+  const [placeType, setPlaceType] = useState<PlaceType>("");
   const [mapsLink, setMapsLink] = useState("");
   const [date, setDate] = useState("");
   const [schedule, setSchedule] = useState<string>(scheduleOptions[0]);
@@ -751,6 +721,21 @@ export default function Home() {
   const formattedDate = date
     ? longDateFormatter.format(new Date(`${date}T00:00:00Z`))
     : "Por definir";
+  const placeSummary = placeType ? placeOptions[placeType].label : "Por definir";
+
+  // Avisos de fecha según la hora límite (6:00 p.m., hora de Morelia)
+  const today = todayInMorelia();
+  const tomorrow = new Date(`${today}T00:00:00Z`);
+  tomorrow.setUTCDate(tomorrow.getUTCDate() + 1);
+  const isTomorrow = date === tomorrow.toISOString().slice(0, 10);
+  const pastCutoff = Number(hourInMorelia()) >= 18;
+  const dateNotice =
+    date === today
+      ? "Las entregas para hoy dependen de la agenda: confírmalo por WhatsApp antes de pagar."
+      : isTomorrow && pastCutoff
+        ? `Ya pasaron las ${ORDER_CUTOFF}: tu pedido para mañana queda sujeto a disponibilidad.`
+        : "";
+
   const surpriseSummary =
     deliveryPreference === "surprise"
       ? "Contactar primero a quien solicita"
@@ -781,6 +766,7 @@ export default function Home() {
     `Fecha: *${formattedDate}*`,
     `Horario: *${schedule}*`,
     `Zona: ${deliverySummary}`,
+    `Tipo de lugar: ${placeSummary}`,
     `Dirección: ${address || "Por definir"}`,
     // Solo aparece si pegaron el enlace de Google Maps
     ...(mapsLink ? [`Ubicación en Maps: ${mapsLink}`] : []),
@@ -802,10 +788,12 @@ export default function Home() {
     `Extras: ${money(extrasTotal)}`,
     `*Subtotal: ${money(total)}*`,
     "Envío: _por cotizar_",
-    `Anticipo (50% del subtotal): *${money(Math.ceil(total / 2))}*`,
+    "Pago: transferencia o depósito _(nos compartes el comprobante)_",
     SEPARATOR,
     "",
-    "_Esta solicitud todavía no está confirmada. Se confirma al revisar disponibilidad y recibir el anticipo._",
+    "_Esta solicitud todavía no está confirmada. Se confirma al revisar disponibilidad y recibir el pago con su comprobante._",
+    "",
+    "✅ Leí y acepto las políticas de compra y entrega.",
     "",
     "Quedo pendiente. ¡Gracias!",
   ].join("\n");
@@ -844,9 +832,11 @@ export default function Home() {
     setSelectedTheme(theme);
     setSelectedExtras([]);
     setDeliveryZone("");
+    setPlaceType("");
     setRevealedPackage(null);
     setStep(1);
     setConfirmed(false);
+    setAcceptedPolicies(false);
     setDrawerOpen(true);
   };
 
@@ -863,6 +853,15 @@ export default function Home() {
 
       return [...withoutSameGroup, id];
     });
+  };
+
+  // Cierra el personalizador y baja a las políticas (después de que se libera el scroll)
+  const goToPolicies = (event: MouseEvent<HTMLAnchorElement>) => {
+    event.preventDefault();
+    setDrawerOpen(false);
+    window.setTimeout(() => {
+      document.getElementById("politicas")?.scrollIntoView({ behavior: "smooth" });
+    }, 50);
   };
 
   const nextStep = (event?: FormEvent) => {
@@ -891,13 +890,13 @@ export default function Home() {
             />
             <div className="leading-none">
               <span
-                className={`block font-serif text-xl font-semibold tracking-tight transition-colors duration-500 ${isScrolled ? "text-white" : "text-brand-ink"
+                className={`block whitespace-nowrap font-serif text-xl font-semibold tracking-tight transition-colors duration-500 ${isScrolled ? "text-white" : "text-brand-ink"
                   }`}
               >
                 Mañana Rica
               </span>
               <span
-                className={`mt-1 block text-[9px] font-semibold uppercase tracking-[0.24em] transition-colors duration-500 ${isScrolled ? "text-gold" : "text-accent-deep"
+                className={`mt-1 block whitespace-nowrap text-[9px] font-semibold uppercase tracking-[0.24em] transition-colors duration-500 ${isScrolled ? "text-gold" : "text-accent-deep"
                   }`}
               >
                 Sorpresas que despiertan
@@ -906,7 +905,7 @@ export default function Home() {
           </a>
 
           <nav
-            className={`hidden items-center gap-8 text-base font-medium transition-colors duration-500 md:flex ${isScrolled ? "text-white" : "text-ink"
+            className={`hidden items-center gap-4 whitespace-nowrap text-[13px] font-medium lg:flex xl:gap-8 xl:text-base transition-colors duration-500 ${isScrolled ? "text-white" : "text-ink"
               }`}
             aria-label="Navegación principal"
           >
@@ -939,7 +938,7 @@ export default function Home() {
                 }`}
             >
               <BagIcon />
-              <span className="hidden sm:inline">ARMA TU SORPRESA</span>
+              <span className="hidden whitespace-nowrap sm:inline">ARMA TU SORPRESA</span>
             </button>
           </div>
         </div>
@@ -975,9 +974,9 @@ export default function Home() {
               Ver desayunos <ArrowIcon />
             </button>
             <span className="text-xs leading-5 text-muted">
-              Agenda con {ADVANCE_NOTICE} de anticipación
+              Pedidos hasta las {ORDER_CUTOFF} · sujetos a agenda
               <br />
-              Pago por transferencia · Confirmación por WhatsApp
+              Pago por transferencia o depósito · Confirmación por WhatsApp
             </span>
           </div>
         </div>
@@ -1440,44 +1439,8 @@ export default function Home() {
         </div>
       </section>
 
-      {/* ========================== CONDICIONES ========================= */}
-      <section id="condiciones" className="bg-bg px-5 py-20 md:px-10 md:py-24">
-        <div className="mx-auto max-w-[1440px]">
-          <div className="mx-auto max-w-3xl text-center">
-            <p className="eyebrow justify-center">Antes de realizar tu pedido</p>
-            <h2 className="mt-4 font-serif text-4xl leading-tight text-heading md:text-5xl">
-              Detalles importantes
-            </h2>
-            <p className="mx-auto mt-5 max-w-2xl text-sm leading-6 text-muted md:text-base">
-              Queremos preparar cada sorpresa con tiempo y mucho cuidado. Revisa estas condiciones
-              antes de enviar tu solicitud.
-            </p>
-          </div>
-
-          <div className="mt-12 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-            {orderRules.map((rule) => (
-              <article
-                key={rule.number}
-                className="border border-edge/15 bg-surface p-5 transition duration-300 hover:-translate-y-1 hover:border-edge/35 hover:shadow-[0_16px_35px_rgba(75,30,20,0.08)]"
-              >
-                <div className="flex items-center justify-between">
-                  <span className="text-[10px] font-bold uppercase tracking-[0.2em] text-accent">
-                    Regla {rule.number}
-                  </span>
-                  <span aria-hidden="true" className="h-2 w-2 rounded-full bg-gold" />
-                </div>
-                <h3 className="mt-4 font-serif text-2xl leading-tight text-heading">{rule.title}</h3>
-                <p className="mt-3 text-sm leading-6 text-muted">{rule.description}</p>
-              </article>
-            ))}
-          </div>
-
-          <p className="mx-auto mt-8 max-w-2xl text-center text-xs leading-5 text-muted">
-            Al enviar tu solicitud confirmas que leíste estas condiciones. El pedido se considera
-            confirmado únicamente después de validar el anticipo.
-          </p>
-        </div>
-      </section>
+      {/* =========================== POLÍTICAS ========================== */}
+      <PoliciesSection whatsappUrl={whatsappInfoUrl} />
 
       {/* ============================== FAQ ============================= */}
       <section
@@ -1524,7 +1487,13 @@ export default function Home() {
 
           <div className="text-sm leading-7 text-footer-muted">
             <p>{BUSINESS_HOURS}</p>
-            <p>Pedidos con {ADVANCE_NOTICE} de anticipación</p>
+            <p>Pedidos hasta las {ORDER_CUTOFF} · sujetos a disponibilidad</p>
+            <a
+              href="#politicas"
+              className="font-semibold text-footer-ink underline underline-offset-4 transition hover:text-gold"
+            >
+              Políticas de compra y entrega
+            </a>
           </div>
 
           {whatsappInfoUrl && (
@@ -1850,7 +1819,10 @@ export default function Home() {
                       value={message}
                       onChange={(event) => setMessage(event.target.value)}
                     />
-                    <small>{message.length}/180</small>
+                    <small className="mt-2 flex justify-between gap-4 tracking-normal normal-case">
+                      <span>Se imprime tal cual: revisa nombres, acentos y ortografía.</span>
+                      <span className="shrink-0">{message.length}/180</span>
+                    </small>
                   </label>
 
                   <label className="field mt-5">
@@ -1892,6 +1864,15 @@ export default function Home() {
                       </select>
                     </label>
 
+                    {dateNotice && (
+                      <p
+                        role="status"
+                        className="border-l-2 border-gold bg-surface-3 p-3 text-xs leading-5 text-ink sm:col-span-2"
+                      >
+                        {dateNotice}
+                      </p>
+                    )}
+
                     <label className="field sm:col-span-2">
                       Dirección de entrega
                       <textarea
@@ -1901,6 +1882,29 @@ export default function Home() {
                         onChange={(event) => setAddress(event.target.value)}
                         placeholder="Calle, número, colonia, código postal y referencias"
                       />
+                    </label>
+
+                    <label className="field sm:col-span-2">
+                      Tipo de lugar
+                      <select
+                        required
+                        value={placeType}
+                        onChange={(event) => setPlaceType(event.target.value as PlaceType)}
+                      >
+                        <option value="" disabled>
+                          ¿Dónde se entregará?
+                        </option>
+                        {Object.entries(placeOptions).map(([value, option]) => (
+                          <option key={value} value={value}>
+                            {option.label}
+                          </option>
+                        ))}
+                      </select>
+                      {placeType && (
+                        <span className="mt-2 block border-l-2 border-accent bg-surface-3 p-3 text-xs leading-5 tracking-normal text-ink">
+                          {placeOptions[placeType].tip}
+                        </span>
+                      )}
                     </label>
 
                     <label className="field sm:col-span-2">
@@ -1982,10 +1986,16 @@ export default function Home() {
                     </label>
                   </div>
 
-                  <div className="mt-6 border-l-2 border-accent bg-surface-3 p-4 text-xs leading-5 text-muted">
-                    La hora corresponde a una ventana aproximada. El costo de envío se cotizará según
-                    la dirección y se confirmará por WhatsApp. En entregas con mensajería externa, la
-                    persona destinataria podría necesitar salir a recibir el paquete.
+                  <div className="mt-6 border-l-2 border-accent bg-surface-3 p-4">
+                    <p className="summary-label">Antes de continuar, toma en cuenta</p>
+                    <ul className="mt-3 space-y-2">
+                      {deliveryReminders.map((reminder, index) => (
+                        <li key={index} className="flex gap-2.5 text-xs leading-5 text-muted [&_b]:font-bold [&_b]:text-ink">
+                          <span aria-hidden="true" className="mt-[7px] h-1.5 w-1.5 shrink-0 rounded-full bg-accent" />
+                          <span>{reminder}</span>
+                        </li>
+                      ))}
+                    </ul>
                   </div>
                 </form>
               )}
@@ -2041,6 +2051,8 @@ export default function Home() {
                         <br />
                         {deliverySummary}
                         <br />
+                        {placeSummary}
+                        <br />
                         <span className="text-accent">Envío por cotizar</span>
                       </p>
                     </div>
@@ -2062,10 +2074,10 @@ export default function Home() {
 
                   <p className="summary-label mt-6">Forma de pago</p>
                   <div className="mt-3 border border-brand-ink bg-surface-3 p-4 text-sm">
-                    <b className="block text-heading">Transferencia bancaria</b>
+                    <b className="block text-heading">Transferencia bancaria o depósito</b>
                     <small className="mt-1 block leading-5 text-muted">
-                      Te enviaremos los datos por WhatsApp después de revisar la disponibilidad. El
-                      pedido se confirma al recibir el comprobante del anticipo.
+                      Te enviaremos los datos por WhatsApp después de revisar la disponibilidad. Tu
+                      fecha se aparta únicamente al recibir la foto o captura del comprobante.
                     </small>
                   </div>
 
@@ -2075,6 +2087,25 @@ export default function Home() {
                       <small className="text-xs text-muted">Envío no incluido</small>
                     </div>
                     <strong className="font-serif text-3xl text-brand-ink">{money(total)}</strong>
+                  </div>
+
+                  <div className="mt-6 border border-edge/15 bg-surface-3 p-5">
+                    <p className="summary-label">Políticas en resumen</p>
+                    <ul className="mt-3 space-y-2">
+                      {checkoutPolicySummary.map((item, index) => (
+                        <li key={index} className="flex gap-2.5 text-xs leading-5 text-muted [&_b]:font-bold [&_b]:text-ink">
+                          <span aria-hidden="true" className="mt-[7px] h-1.5 w-1.5 shrink-0 rounded-full bg-gold" />
+                          <span>{item}</span>
+                        </li>
+                      ))}
+                    </ul>
+                    <a
+                      href="#politicas"
+                      onClick={goToPolicies}
+                      className="mt-4 inline-block text-xs font-bold text-brand-ink underline underline-offset-4"
+                    >
+                      Leer las políticas completas
+                    </a>
                   </div>
                 </div>
               )}
@@ -2089,8 +2120,8 @@ export default function Home() {
                   <h3 className="mt-3 font-serif text-4xl text-heading">¡Tu solicitud está lista!</h3>
                   <p className="mx-auto mt-4 max-w-md text-sm leading-6 text-muted">
                     Envíala por WhatsApp para revisar disponibilidad y recibir los datos de
-                    transferencia. Tu pedido quedará confirmado cuando recibamos el comprobante del
-                    anticipo.
+                    pago. Tu pedido quedará confirmado cuando recibamos el comprobante de tu
+                    transferencia o depósito.
                   </p>
 
                   <div className="mx-auto mt-8 max-w-md border border-line p-5 text-left text-sm">
@@ -2138,6 +2169,28 @@ export default function Home() {
                   <strong className="font-serif text-2xl text-heading">{money(total)}</strong>
                 </div>
 
+                {step === 4 && (
+                  <label className="mb-4 flex cursor-pointer items-start gap-3 text-xs leading-5 text-muted">
+                    <input
+                      type="checkbox"
+                      checked={acceptedPolicies}
+                      onChange={(event) => setAcceptedPolicies(event.target.checked)}
+                      className="mt-0.5 h-4 w-4 shrink-0 accent-[var(--c-brand)]"
+                    />
+                    <span>
+                      Leí y acepto las{" "}
+                      <a
+                        href="#politicas"
+                        onClick={goToPolicies}
+                        className="font-bold text-brand-ink underline underline-offset-2"
+                      >
+                        políticas de compra y entrega
+                      </a>
+                      .
+                    </span>
+                  </label>
+                )}
+
                 <div className="flex gap-3">
                   {step > 1 && (
                     <button
@@ -2172,11 +2225,13 @@ export default function Home() {
                   {step === 4 && (
                     <button
                       type="button"
+                      disabled={!acceptedPolicies}
+                      title={acceptedPolicies ? undefined : "Acepta las políticas para continuar"}
                       onClick={() => {
                         setConfirmed(true);
                         setStep(5);
                       }}
-                      className="flex flex-1 items-center justify-center gap-3 bg-accent px-6 py-3.5 text-sm font-bold text-white"
+                      className="flex flex-1 items-center justify-center gap-3 bg-accent px-6 py-3.5 text-sm font-bold text-white transition disabled:cursor-not-allowed disabled:opacity-45"
                     >
                       Preparar solicitud <ArrowIcon />
                     </button>
