@@ -15,6 +15,27 @@ Fotos y precios nuevos van como PARCHE, salvo que agreguen un paquete nuevo (MEN
 
 <!-- Anota aquí los cambios mientras trabajas; al publicar, renombra esta sección con la versión y la fecha. -->
 
+### Agregado
+- Sección **Políticas de compra y entrega** (`#politicas`, nueva en el menú y el pie de página):
+  4 puntos clave destacados y las 9 políticas completas en acordeón. Contenido en `app/policies.tsx`.
+- Recordatorios de entrega en el paso 3 del personalizador y resumen de políticas en el paso 4.
+- Casilla obligatoria "Leí y acepto las políticas" antes de preparar la solicitud; la aceptación
+  se incluye en el mensaje de WhatsApp.
+- Bloque "Antes de pedir, ten a la mano…" en la sección de políticas.
+- Campo **Tipo de lugar** en el paso 3 (casa, edificio, oficina, institución) con la indicación de
+  entrega que aplica a cada uno; se incluye en el resumen y en el mensaje de WhatsApp.
+- Avisos en la fecha: entrega para hoy, o para mañana después de las 6:00 p.m.
+- Recordatorio en la dedicatoria: se imprime tal cual.
+
+### Cambiado
+- La sección "Detalles importantes" se reemplazó por las políticas oficiales (cambios de fecha con
+  48 h, sin cancelaciones una vez preparado, pago solo por transferencia o depósito).
+- Anticipación alineada a las políticas: "pedidos hasta las 6:00 p.m., sujetos a agenda" en el
+  inicio, la pregunta frecuente y el pie de página (se quitó el "24 h").
+- Pago alineado a las políticas: transferencia o depósito con comprobante; se quitó el cálculo del
+  anticipo del 50% del mensaje de WhatsApp.
+- El menú principal se muestra desde 1024 px para que quepan los 5 enlaces.
+
 ## [1.0.1] - 2026-11-05
 
 ### Cambiado
